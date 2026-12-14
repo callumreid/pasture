@@ -1,13 +1,17 @@
 import * as THREE from "three"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
+import { flyParts, shin, skeleton, skull, tailBones } from "./bones"
+import { decayAt } from "../health"
 import { mulberry32 } from "@/lib/rng"
 import type { Breed, HornStyle } from "../breeds"
 import type { PenID } from "../pens"
-import { COAT_V0, SWATCH, atlasFor, collarSwatch, swatchUV } from "./atlas"
+import { COAT_V0, SWATCH, atlasFor, collarSwatch, toSwatch } from "./atlas"
 
-export type CowSpec = { id: string; breed: Breed; seed: number; pen: PenID; author: string; collar: number; queued?: boolean }
+export type CowSpec = { id: string; breed: Breed; seed: number; pen: PenID; author: string; collar: number; queued?: boolean; reviewSince?: number }
 
 export type CowParts = {
+  decay: number
+  flies?: THREE.InstancedMesh
   group: THREE.Group
   rig: THREE.Group
   head: THREE.Group
@@ -34,13 +38,6 @@ export const gripHeight = (size: number) => (BODY_Y + R * 0.9) * size
 export const headHeight = (size: number) => (BODY_Y + 1.05) * size
 
 // ---------------------------------------------------------------- uv helpers
-
-function toSwatch(geometry: THREE.BufferGeometry, index: number) {
-  const [u, v] = swatchUV(index)
-  const uv = geometry.attributes.uv as THREE.BufferAttribute
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, u, v)
-  return geometry
-}
 
 /** Map a part's own [0,1] uvs into the coat strip, shifted so no two cows wear the exact same patches. */
 function toCoat(geometry: THREE.BufferGeometry, offset: number, vScale = 1, vShift = 0) {
@@ -378,7 +375,46 @@ export function buildHerdGeometry(breed: Breed, offset: number): THREE.BufferGeo
   return merged(parts)
 }
 
-export function buildCow(spec: CowSpec): CowParts {
+function agingBody(breed: Breed, offset: number, decay: number) {
+  const parts: THREE.BufferGeometry[] = []
+  if (decay >= 0.4) parts.push(...skeleton(LEG_LENGTH, BODY_Y + 0.44, LEG_PIVOTS))
+  else {
+    // At first the skin still covers the joints. Bridge the gap to each fixed leg pivot.
+    for (const [x, z] of LEG_PIVOTS) {
+      const thigh = new THREE.CylinderGeometry(0.135, 0.115 - decay * 0.05, 0.52, 12)
+      thigh.translate(x, LEG_LENGTH + 0.24, z)
+      parts.push(toCoat(thigh, offset + 0.12, 0.3, 0.1))
+    }
+  }
+  if (decay < 1) {
+    const skin = bodyParts(breed, offset, FULL)
+    for (const part of skin) {
+      // Draw the belly up to the backbone, pinching the flanks faster than the shoulders.
+      const pos = part.attributes.position
+      for (let i = 0; i < pos.count; i++) {
+        const z = pos.getZ(i)
+        const waist = Math.max(0, 1 - Math.abs(z + 0.23) * 1.55)
+        const loss = decay * (0.64 + 0.33 * waist)
+        const y = pos.getY(i)
+        pos.setX(i, pos.getX(i) * (1 - loss))
+        pos.setY(i, y + (BODY_Y + 0.4 - y) * loss)
+      }
+      part.computeVertexNormals()
+    }
+    parts.push(...skin)
+  }
+  return parts
+}
+
+function bareHead(breed: Breed) {
+  const parts = skull()
+  if (breed.horns !== "none") parts.push(...horn(breed.horns, -1, FULL), ...horn(breed.horns, 1, FULL))
+  return parts
+}
+
+export function buildCow(spec: CowSpec, now = Date.now()): CowParts {
+  const decay = decayAt(spec.reviewSince, now)
+  const skeletal = decay === 1
   const breed = spec.breed
   const rand = mulberry32(spec.seed)
   const offset = rand()
@@ -398,32 +434,85 @@ export function buildCow(spec: CowSpec): CowParts {
     return mesh
   }
 
-  rig.add(make(merged([...bodyParts(breed, offset, FULL), ...collar(spec.collar, FULL)]), true))
+  const body = decay ? agingBody(breed, offset, decay) : bodyParts(breed, offset, FULL)
+  const [band, ...bell] = collar(spec.collar, FULL)
+  if (decay) {
+    // The inside of the loose collar becomes visible as the neck thins.
+    const lining = band.clone().scale(-0.99, 1, 1)
+    const normals = lining.attributes.normal
+    for (let i = 0; i < normals.count; i++) normals.setXYZ(i, -normals.getX(i), -normals.getY(i), -normals.getZ(i))
+    body.push(lining)
+  }
+  rig.add(make(merged([...body, band, ...bell]), true))
 
   const { tip } = neckShape()
   const head = new THREE.Group()
   head.position.copy(tip)
-  head.add(make(merged(headParts(breed, offset, FULL)), true))
+  head.add(make(merged(skeletal ? bareHead(breed) : headParts(breed, offset, FULL)), true))
+  if (!skeletal) head.scale.set(1 - decay * 0.22, 1 - decay * 0.12, 1)
   rig.add(head)
 
   const legs: THREE.Group[] = []
   for (const [x, z] of LEG_PIVOTS) {
     const pivot = new THREE.Group()
     pivot.position.set(x, LEG_LENGTH, z)
-    pivot.add(make(merged(legParts(breed, offset, FULL)), false))
+    pivot.add(make(merged(skeletal ? shin(LEG_LENGTH) : legParts(breed, offset, FULL)), false))
+    if (!skeletal) pivot.scale.set(1 - decay * 0.45, 1, 1 - decay * 0.45)
     rig.add(pivot)
     legs.push(pivot)
   }
 
   const tail = new THREE.Group()
   tail.position.copy(TAIL_ROOT)
-  tail.add(make(merged(tailParts(FULL)), false))
+  tail.add(make(merged(skeletal ? tailBones() : tailParts(FULL)), false))
   rig.add(tail)
 
-  return { group, rig, head, headRest: tip.clone(), legs, tail, meshes, materials: [material] }
+  const count = Math.floor(decay * 7)
+  const flies = count ? new THREE.InstancedMesh(merged(flyParts()), material, count) : undefined
+  if (flies) {
+    flies.frustumCulled = false
+    flies.raycast = () => {}
+    rig.add(flies)
+  }
+  return { group, rig, head, headRest: tip.clone(), legs, tail, meshes, materials: [material], decay, flies }
+}
+
+const fly = new THREE.Object3D()
+
+export function buzz(parts: CowParts, time: number) {
+  const swarm = parts.flies
+  if (!swarm) return
+  for (let i = 0; i < swarm.count; i++) {
+    const a = time * (1.9 + i * 0.24) + i * 2.4
+    const r = 0.75 + Math.sin(a * 3) * 0.18
+    fly.position.set(Math.cos(a) * r, 2 + Math.sin(a * 2.3 + i) * 0.44, Math.sin(a) * 1.09 + 0.2)
+    fly.rotation.set(Math.cos(a * 2), -a, Math.sin(time * 38 + i) * 0.65)
+    fly.updateMatrix()
+    swarm.setMatrixAt(i, fly.matrix)
+  }
+  swarm.instanceMatrix.needsUpdate = true
+}
+
+/** Keep the same group, position and pose through a review change, even mid-lift. */
+export function updateHealth(parts: CowParts, spec: CowSpec, now: number) {
+  if (parts.decay === decayAt(spec.reviewSince, now)) return
+  const next = buildCow(spec, now)
+  next.rig.position.copy(parts.rig.position)
+  next.rig.rotation.copy(parts.rig.rotation)
+  next.head.rotation.copy(parts.head.rotation)
+  next.head.position.copy(parts.head.position)
+  next.tail.rotation.copy(parts.tail.rotation)
+  next.legs.forEach((leg, i) => leg.rotation.copy(parts.legs[i].rotation))
+  next.materials[0].color.copy(parts.materials[0].color)
+  parts.group.remove(parts.rig)
+  parts.group.add(next.rig)
+  disposeCow(parts)
+  Object.assign(parts, next, { group: parts.group })
 }
 
 export function disposeCow(parts: CowParts) {
+  parts.flies?.geometry.dispose()
+  parts.flies?.dispose()
   for (const mesh of parts.meshes) mesh.geometry.dispose()
   for (const material of parts.materials) material.dispose()
 }

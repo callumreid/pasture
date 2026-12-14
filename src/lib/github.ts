@@ -1,4 +1,5 @@
 import "server-only"
+import { reviewClock, type ReviewEvent } from "./pasture/health"
 import { derivePrState, type PrCheckState, type PrReviewState } from "@/lib/pr-state"
 import type { ClosedPullRequest, Herd, HerdRequest, MergedPullRequest, OpenPullRequest, Person, Scope, Viewer } from "@/lib/pasture/types"
 import { readWindow, type WindowIO } from "@/lib/search-plan"
@@ -161,7 +162,14 @@ query($q: String!, $cursor: String) {
       labels(first: 20) { nodes { name } }
       reviewRequests(first: 10) { totalCount nodes { requestedReviewer { ... on User { login } ... on Team { name } } } }
       latestReviews(first: 10) { nodes { state submittedAt } }
-      timelineItems(last: 5, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ... on ReviewRequestedEvent { createdAt } } }
+      timelineItems(last: 5, itemTypes: [REVIEW_REQUESTED_EVENT, READY_FOR_REVIEW_EVENT, REOPENED_EVENT, REVIEW_DISMISSED_EVENT]) {
+        nodes {
+          ... on ReviewRequestedEvent { requestedAt: createdAt }
+          ... on ReadyForReviewEvent { startedAt: createdAt }
+          ... on ReopenedEvent { startedAt: createdAt }
+          ... on ReviewDismissedEvent { startedAt: createdAt }
+        }
+      }
       reviewThreads(first: 50) { nodes { isResolved } }
       commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state } } } }
     } }
@@ -270,7 +278,7 @@ type RawOpen = {
   labels?: { nodes?: { name: string }[] | null } | null
   reviewRequests?: { totalCount?: number; nodes?: ({ requestedReviewer?: { login?: string; name?: string } | null } | null)[] | null } | null
   latestReviews?: { nodes?: { state: string; submittedAt: string }[] | null } | null
-  timelineItems?: { nodes?: ({ createdAt?: string } | Record<string, never>)[] | null } | null
+  timelineItems?: { nodes?: ReviewEvent[] | null } | null
   reviewThreads: { nodes: { isResolved: boolean }[] }
   commits: { nodes: { commit: { committedDate?: string; statusCheckRollup: { state: string } | null } }[] }
 }
@@ -327,15 +335,13 @@ function checkState(state: string | null | undefined): PrCheckState {
  * GitHub keeps reviewDecision at CHANGES_REQUESTED until the reviewer comes back, so this is
  * derived from timestamps: a review request or head commit newer than the last change request.
  */
-function reRequestedAfterChanges(node: RawOpen): boolean {
+function reviewRound(node: RawOpen) {
   const changes = (node.latestReviews?.nodes ?? []).filter((r) => r.state === "CHANGES_REQUESTED").map((r) => Date.parse(r.submittedAt))
-  if (!changes.length) return false
-  const lastChanges = Math.max(...changes)
-  const requests = (node.timelineItems?.nodes ?? []).map((n) => ("createdAt" in n && n.createdAt ? Date.parse(n.createdAt) : 0))
-  const lastRequest = requests.length ? Math.max(...requests) : 0
-  const head = Date.parse(node.commits.nodes[0]?.commit?.committedDate ?? "") || 0
-  const pending = (node.reviewRequests?.totalCount ?? 0) > 0
-  return lastRequest > lastChanges || (pending && head > lastChanges)
+  return reviewClock(node.createdAt, node.timelineItems?.nodes ?? [], changes.length ? {
+    last: Math.max(...changes),
+    head: node.commits.nodes[0]?.commit?.committedDate,
+    pending: (node.reviewRequests?.totalCount ?? 0) > 0,
+  } : undefined)
 }
 
 function toOpen(node: RawOpen): OpenPullRequest {
@@ -343,7 +349,8 @@ function toOpen(node: RawOpen): OpenPullRequest {
   const review = reviewState(node.reviewDecision)
   const checks = checkState(node.commits.nodes[0]?.commit?.statusCheckRollup?.state)
   const inMergeQueue = !!node.isInMergeQueue || !!node.mergeQueueEntry
-  const reRequested = reRequestedAfterChanges(node)
+  const { reRequested, since: reviewStartedAt } = reviewRound(node)
+  const state = derivePrState({ isDraft: node.isDraft, review, checks, unresolvedCount, inMergeQueue, reRequested })
   const reviewers = (node.reviewRequests?.nodes ?? [])
     .map((request) => request?.requestedReviewer?.login ?? request?.requestedReviewer?.name ?? "")
     .filter(Boolean)
@@ -360,7 +367,8 @@ function toOpen(node: RawOpen): OpenPullRequest {
     review,
     checks,
     unresolvedCount,
-    state: derivePrState({ isDraft: node.isDraft, review, checks, unresolvedCount, inMergeQueue, reRequested }),
+    state,
+    reviewStartedAt,
     inMergeQueue,
     mergeQueuePosition: node.mergeQueueEntry?.position ?? undefined,
     behind: node.mergeStateStatus === "BEHIND",

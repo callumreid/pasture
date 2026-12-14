@@ -5,7 +5,7 @@ import { mergedLayout, penFor, setMergedRect, type MergedLayout, type PenID } fr
 import { createHerd } from "./herd"
 import { updateLane } from "./lane"
 import { paintSign } from "./atlas"
-import { buildCow, disposeCow, gripHeight, headHeight, type CowParts, type CowSpec } from "./cow"
+import { buildCow, buzz, updateHealth, disposeCow, gripHeight, headHeight, type CowParts, type CowSpec } from "./cow"
 import { wolfFor, type AlertSummary } from "../wolves"
 import { createCritters } from "./critters"
 import { BURN_SECONDS, createFire, createScorch, disposeFire, stepFire, stepScorch, type Fire, type Scorch } from "./fire"
@@ -444,6 +444,7 @@ export function createPastureScene(canvas: HTMLCanvasElement, events: PastureEve
     const parts = cow.parts
     if (cow.hidden) return
     if (cow.burning) return stepBurn(cow, dt, t)
+    if (parts.flies) buzz(parts, t + cow.phase)
     const size = cow.spec.breed.size
     if (cow.carried) {
       // Position and height come from the hand; the cow just swings.
@@ -777,6 +778,7 @@ export function createPastureScene(canvas: HTMLCanvasElement, events: PastureEve
   }
 
   const clock = new THREE.Clock()
+  let checkHealthAt = 0
   let frame = 0
   let raf = 0
   const tmp = new THREE.Vector3()
@@ -788,6 +790,14 @@ export function createPastureScene(canvas: HTMLCanvasElement, events: PastureEve
     frame++
     stepHand(dt, t)
     release.tick(t, dt)
+    // Long-lived displays keep aging even when polling is paused or GitHub is unavailable.
+    const now = Date.now()
+    if (now >= checkHealthAt) {
+      checkHealthAt = now + 30_000
+      for (const cow of cows.values()) {
+        if (cow.spec.reviewSince && !cow.burning) updateHealth(cow.parts, cow.spec, now)
+      }
+    }
     for (const cow of cows.values()) stepCow(cow, dt, t)
     herd.tick(dt, t)
     if (frame % 3 === 0 && cows.size > 1) separate()
@@ -881,6 +891,7 @@ export function createPastureScene(canvas: HTMLCanvasElement, events: PastureEve
         else {
           cow.leaving = false
           cow.spec = spec
+          updateHealth(cow.parts, spec, Date.now())
           if (cow.pen !== spec.pen && cow.pendingPen !== spec.pen) changes.push({ kind: "move", id: spec.id, to: spec.pen })
         }
       }

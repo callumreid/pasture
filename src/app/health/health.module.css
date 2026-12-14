@@ -1,0 +1,92 @@
+.demo {
+  width: min(760px, 90%);
+  margin: auto;
+  padding: clamp(20px, 5vh, 64px) 0 24px;
+}
+
+.demo a {
+  font-weight: 800;
+  color: var(--green-2);
+}
+
+.demo h1 {
+  margin: 18px 0 4px;
+  font-size: clamp(30px, 5vw, 42px);
+  letter-spacing: -0.04em;
+}
+
+.demo p {
+  color: var(--ink-2);
+  margin: 0 0 18px;
+  line-height: 1.5;
+}
+
+.field {
+  position: relative;
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--sky);
+  box-shadow: var(--shadow);
+}
+
+.field canvas {
+  display: block;
+  width: 100%;
+  height: clamp(260px, 46vh, 470px);
+  cursor: grab;
+}
+
+.field strong {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  font-size: 14px;
+  padding: 5px 12px;
+  border-radius: 24px;
+  background: var(--paper);
+  pointer-events: none;
+}
+
+.controls, .ticks {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.controls {
+  margin: 22px 0 12px;
+}
+
+.demo button {
+  border: none;
+  padding: 8px 0;
+  background: none;
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+.controls button {
+  width: 95px;
+  color: white;
+  background: var(--green-2);
+  border-radius: 24px;
+}
+
+.ticks button:hover {
+  text-decoration: underline;
+}
+
+.demo input {
+  width: 100%;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--green-2);
+}
+
+.demo .note {
+  font-size: 13px;
+  margin: 10px 0;
+}

@@ -7,7 +7,7 @@ vi.mock("./atlas", async (importOriginal) => {
   return { ...original, atlasFor: () => new THREE.Texture() }
 })
 
-import { buildCow, buildHerdGeometry, disposeCow } from "./cow"
+import { buildCow, buildHerdGeometry, buzz, disposeCow, updateHealth } from "./cow"
 
 const newBreeds = BREEDS.filter((breed) => ["kuroge-washu", "akaushi", "nihon-tankaku", "mukaku", "beefmaster", "aurochs"].includes(breed.id))
 
@@ -41,4 +41,36 @@ describe("new cow shapes", () => {
     disposeCow(cow)
     disposeCow(withHorns)
   })
+})
+
+test("aging and recovery retain a lifted cow, release old meshes and move the flies", () => {
+  const spec = { id: "test", seed: 1, breed: BREEDS[0], pen: "awaiting" as const, author: "test", collar: 3, reviewSince: 10 }
+  const cow = buildCow(spec, 10)
+  const group = cow.group
+  cow.rig.position.y = 2
+  const original = cow.meshes[0].geometry
+  const dispose = vi.spyOn(original, "dispose")
+  expect(cow.flies).toBeUndefined()
+  updateHealth(cow, spec, 100)
+  expect(cow.meshes[0].geometry).toBe(original)
+  updateHealth(cow, spec, 12 * 3_600_000 + 10)
+  expect(dispose).toHaveBeenCalledOnce()
+  const count = cow.flies!.count
+  expect(count).toBeGreaterThan(0)
+  updateHealth(cow, spec, 24 * 3_600_000 + 10)
+  expect(cow.flies!.count).toBeGreaterThan(count)
+  expect(cow.group).toBe(group)
+  expect(cow.rig.position.y).toBe(2)
+  expect(cow.meshes.every(mesh => mesh.userData.cowID === spec.id)).toBe(true)
+  buzz(cow, 1)
+  const positions = cow.flies!.instanceMatrix.array.slice()
+  buzz(cow, 2)
+  expect(cow.flies!.instanceMatrix.array).not.toEqual(positions)
+  const disposeSwarm = vi.spyOn(cow.flies!, "dispose")
+  updateHealth(cow, { ...spec, pen: "ready", reviewSince: undefined }, 24 * 3_600_000 + 10)
+  expect(disposeSwarm).toHaveBeenCalledOnce()
+  expect(cow.flies).toBeUndefined()
+  expect(cow.meshes[0].geometry.attributes.position.count).toBe(original.attributes.position.count)
+  expect(group.children).toEqual([cow.rig])
+  disposeCow(cow)
 })

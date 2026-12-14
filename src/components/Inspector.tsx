@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { CowHealth } from "./CowHealth"
 import type { PastureMember } from "@/lib/pasture/members"
 import { openDetail } from "@/lib/pasture/members"
 import { absolute, plural, relative, repoShort } from "./format"
@@ -88,6 +89,7 @@ export function Inspector(props: {
       {open ? (
         <>
           <div className="stage">{openDetail(open)}</div>
+          <CowHealth pr={open} now={props.now} />
           <div className="row">
             <span>opened {absolute(open.createdAt)}</span>
             <span>· updated {relative(open.updatedAt, props.now)}</span>

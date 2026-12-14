@@ -1,5 +1,6 @@
 "use client"
 
+import { CowHealth } from "./CowHealth"
 import type { PastureMember } from "@/lib/pasture/members"
 import { openDetail } from "@/lib/pasture/members"
 import { relative, repoShort } from "./format"
@@ -30,6 +31,7 @@ export function HoverCard(props: { member: PastureMember; collar: string | undef
               : `merged ${relative(member.pr.mergedAt, props.now)}`
           : `${openDetail(member.pr)} · updated ${relative(member.pr.updatedAt, props.now)}`}
       </div>
+      {member.kind === "open" && <CowHealth pr={member.pr} now={props.now} />}
     </div>
   )
 }
