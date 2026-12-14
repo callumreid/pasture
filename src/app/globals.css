@@ -930,3 +930,17 @@ img {
   font-size: 13px;
   color: #7a5a12;
 }
+
+.cow-health {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.cow-health meter {
+  width: 54px;
+}

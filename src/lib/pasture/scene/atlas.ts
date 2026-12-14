@@ -32,6 +32,7 @@ export const SWATCH = {
   tuft: 10,
   hornTip: 11,
   brassDark: 12,
+  bone: 13,
 } as const
 
 /** Collar colours live on the second swatch row, in palette order. */
@@ -214,6 +215,7 @@ function buildAtlas(breed: Breed): THREE.CanvasTexture {
   paintSwatch(ctx, SWATCH.nose, darken(breed.muzzle, 0.45))
   paintSwatch(ctx, SWATCH.tuft, light ? "#3a312c" : "#15120f")
   paintSwatch(ctx, SWATCH.hornTip, "#3d342c")
+  paintSwatch(ctx, SWATCH.bone, "#fff1c9")
   paintSwatch(ctx, SWATCH.brassDark, "#8a6a1f")
   COLLAR_PALETTE.forEach((color, index) => paintSwatch(ctx, collarSwatch(index), color))
   const texture = new THREE.CanvasTexture(canvas)
@@ -302,4 +304,11 @@ export function paintSign(sign: Sign) {
   ctx.font = "600 40px 'Nunito', 'Helvetica Neue', Helvetica, Arial, sans-serif"
   ctx.fillText(`${sign.count} cow${sign.count === 1 ? "" : "s"}`, width / 2, height * 0.74)
   sign.texture.needsUpdate = true
+}
+
+export function toSwatch(geometry: THREE.BufferGeometry, index: number) {
+  const [u, v] = swatchUV(index)
+  const uv = geometry.attributes.uv as THREE.BufferAttribute
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, u, v)
+  return geometry
 }

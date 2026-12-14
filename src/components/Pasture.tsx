@@ -7,6 +7,7 @@ import { advanceLimbo, buildMembers, penCounts, personCounts, type Limbo } from 
 import { moo } from "@/lib/pasture/moo"
 import { primaryReleaseEvent, type ReleaseSnapshot } from "@/lib/pasture/releases"
 import { createPastureScene, type CowSpec, type PastureScene, type PickTarget, type UpsidedownStage } from "@/lib/pasture/scene"
+import { reviewSince } from "@/lib/pasture/health"
 import { PASTURE_TIMEFRAMES, cowID, type Herd, type OpenMode, type Viewer } from "@/lib/pasture/types"
 import { isWolf, wolfID, type AlertSummary } from "@/lib/pasture/wolves"
 import { SAN_FRANCISCO, describeWeather, localClock, sunPosition, type Weather } from "@/lib/sky"
@@ -340,6 +341,7 @@ export default function Pasture(props: { defaultScope: string; tokenMode: boolea
         pen: member.pen,
         author: member.author,
         collar: collarIndex(collars.get(member.author) ?? ""),
+        reviewSince: member.kind === "open" ? reviewSince(member.pr) : undefined,
         queued: member.kind === "open" && member.pr.state === "merge-queue",
       })),
     [members, collars],

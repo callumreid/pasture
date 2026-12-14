@@ -22,6 +22,16 @@ colour is whose. Hover a cow for its PR. Click it to lift it up, legs dangling, 
 holding it up. Double-click to open the PR on GitHub. It moos. The bell in the header makes every
 cow moo as the hand of god picks it up (off by default; `?moo=1` in the URL turns it on for a TV).
 
+Cows waiting for review start losing weight after an hour. The flies show up, the ribs start
+showing, and at 24 hours the cow is a walking skeleton with its collar still on. Hover or lift
+one to see its health and wait. Cows recover when they leave review. [Watch a day go by in
+12 seconds](https://pasture-six.vercel.app/health) with a sample cow, no sign-in needed.
+
+The clock uses the latest review request, ready-for-review, reopening or review dismissal,
+falling back to when the PR opened. A push that triggers an inferred re-review uses the head
+commit time. Comments and check runs don't feed the cows. Only awaiting review and re-review
+count, even when other blockers share a pen.
+
 Kobi the farmer walks the fences with a pitchfork, Moon and Bean at his heels. Click him and he
 tells you to get back to work. The rest of the office pets run laps around the pens having a nice
 time: Waffles, and the two black cats, Felix and Haru. Hover any of them for an introduction.

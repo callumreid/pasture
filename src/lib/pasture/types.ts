@@ -23,6 +23,8 @@ export type OpenPullRequest = {
   isDraft: boolean
   createdAt: string
   updatedAt: string
+  /** Start of this review round in epoch milliseconds. Older herd caches may omit it. */
+  reviewStartedAt?: number
   author: string
   authorAvatar: string | null
   review: PrReviewState
