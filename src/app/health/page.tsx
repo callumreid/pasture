@@ -53,6 +53,7 @@ export default function Health() {
         {[0, 6, 12, 18, 24].map(h => <button key={h} onClick={() => seek(h * 60)}>{h}h</button>)}
       </div>
       <p className={styles.note}>Sample cow · Drag to rotate. Move the slider to change the wait.</p>
+      <p className={styles.note}>Thanks to <strong>Tobi Opeyemi</strong> for the cow health idea!</p>
     </main>
   )
 }
