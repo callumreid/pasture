@@ -4,9 +4,11 @@
 
 <div align="center">
 
-<img src="docs/media/hand-of-god.gif" alt="the hand of god lifts a cow out of the awaiting-review pen and carries it to ready to merge" width="840" />
+<a href="https://pasture-six.vercel.app/pasture-tv.mp4"><img src="docs/media/pasture-tv.webp" alt="The Pasture infomercial, with captions. Follow a pull request from the review pen to the merged herd. Click to watch with sound." width="840" /></a>
 
-▶️ [Watch it with sound](https://cdn.jsdelivr.net/gh/callumreid/pasture@main/docs/media/hand-of-god.mp4) · 🌾 [**pasture-six.vercel.app**](https://pasture-six.vercel.app) · 🐄 [**cow code**](https://github.com/callumreid/cow_code) for the full bovine agent experience
+▶️ [**Watch the infomercial with sound (1:58)**](https://pasture-six.vercel.app/pasture-tv.mp4) · 📸 [**4K photo gallery**](docs/gallery.md)
+
+🌾 [**pasture-six.vercel.app**](https://pasture-six.vercel.app) · 🐄 [**cow code**](https://github.com/callumreid/cow_code) for the full bovine agent experience
 
 </div>
 
