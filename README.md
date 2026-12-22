@@ -36,7 +36,8 @@ count, even when other blockers share a pen.
 
 Kobi the farmer walks the fences with a pitchfork, Moon and Bean at his heels. Click him and he
 tells you to get back to work. The rest of the office pets run laps around the pens having a nice
-time: Waffles, and the two black cats, Felix and Haru. Hover any of them for an introduction.
+time: Waffles, Casper and the two black cats, Felix and Haru. Hover any of them for an introduction.
+Every so often Casper rolls onto his back and wiggles in the grass. Click him for a hop, even mid-roll.
 
 The sky over the field is San Francisco's. The sun sits where it really is (the light and the
 shadows follow it), the colours run night to golden hour to day, stars and a moon come out, clouds
