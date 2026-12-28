@@ -1,0 +1,127 @@
+.title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.title img {
+  max-width: 1.8em;
+  max-height: 1.8em;
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  gap: 10px;
+  text-align: left;
+}
+
+.heading,
+.fields {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.heading {
+  justify-content: space-between;
+}
+
+.heading h2 {
+  font-size: 17px;
+  font-weight: 800;
+  margin: 0;
+}
+
+.heading span {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--green-2);
+}
+
+.fields {
+  row-gap: 8px;
+}
+
+.fields select,
+.fields input {
+  min-width: 0;
+  height: 46px;
+  font-size: 16px;
+}
+
+.fields select {
+  flex: 1 1 9rem;
+  max-width: none;
+}
+
+.fields input {
+  flex: 2 1 12rem;
+  font-family: inherit;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0 12px;
+}
+
+.entry button,
+.private button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  min-height: 46px;
+  border-radius: 10px;
+  font-weight: 800;
+}
+
+.entry button {
+  background: var(--green-2);
+  color: var(--paper);
+  border: 0;
+}
+
+.entry button:hover {
+  background: color-mix(in srgb, var(--green-2) 85%, var(--ink));
+}
+
+.entry :focus-visible,
+.private button:focus-visible {
+  outline: 3px solid var(--green-2);
+  outline-offset: 2px;
+}
+
+.hint,
+.error {
+  color: var(--ink-2);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.error {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.private {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  width: 100%;
+  font-size: 14px;
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+
+.private button {
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  margin-top: 12px;
+}
+
+.private button:hover {
+  background: var(--paper-2);
+}

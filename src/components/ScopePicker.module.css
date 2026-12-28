@@ -1,0 +1,64 @@
+.dialog {
+  width: min(440px, 92vw);
+  padding: 22px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+}
+
+.dialog::backdrop {
+  background: color-mix(in srgb, var(--ink) 45%, transparent);
+}
+
+.dialog form {
+  display: grid;
+  gap: 12px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.dialog h2 {
+  margin: 0;
+  font-size: 21px;
+}
+
+.dialog input {
+  min-width: 0;
+  padding: 10px;
+  font: inherit;
+  font-size: 16px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.dialog :focus-visible {
+  outline: 2px solid var(--green-2);
+  outline-offset: 2px;
+}
+
+.dialog p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+
+.dialog .error {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.dialog a {
+  color: var(--green-2);
+  font-weight: 700;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}

@@ -8,6 +8,8 @@ export type PrReviewState = "approved" | "changes-requested" | "review-required"
  * missing review because it blocks regardless of who approves.
  */
 export type PrState =
+  | "open" // Public search knows review outcomes, but not whether a PR can merge.
+  | "approved"
   | "draft"
   | "merge-queue"
   | "re-requested"
@@ -18,6 +20,8 @@ export type PrState =
   | "ready"
 
 export const PR_STATE_LABEL: Record<PrState, string> = {
+  open: "Open",
+  approved: "Approved",
   ready: "Ready to merge",
   "merge-queue": "In merge queue",
   "re-requested": "Re-review requested",

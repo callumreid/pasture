@@ -46,6 +46,7 @@ export function penForState(state: PrState): PenID {
   switch (state) {
     case "draft":
       return "draft"
+    case "approved":
     case "ready":
     case "merge-queue":
       return "ready"
