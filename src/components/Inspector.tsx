@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { publicStats } from "@/lib/public-herd"
 import { CowHealth } from "./CowHealth"
 import type { PastureMember } from "@/lib/pasture/members"
 import { openDetail } from "@/lib/pasture/members"
@@ -9,28 +10,28 @@ import { absolute, plural, relative, repoShort } from "./format"
 type Stats = { additions: number; deletions: number; changedFiles: number }
 
 /** A merged cow's diff is not in the herd (thousands of them would slow every read); ask for it when the cow is lifted. */
-function useStats(member: PastureMember): Stats | undefined {
+function useStats(member: PastureMember, isPublic: boolean): Stats | undefined {
   const pr = member.pr
   const known = typeof pr.additions === "number" && typeof pr.deletions === "number" && typeof pr.changedFiles === "number" ? { additions: pr.additions, deletions: pr.deletions, changedFiles: pr.changedFiles } : undefined
   const [fetched, setFetched] = useState<{ id: string; stats: Stats | undefined }>()
   useEffect(() => {
     if (known) return
-    let cancelled = false
+    const controller = new AbortController()
+    const { signal } = controller
     const params = new URLSearchParams({ repo: pr.repo, number: String(pr.number) })
-    fetch(`/api/pr?${params}`, { cache: "no-store" })
-      .then(async (response) => (response.ok ? ((await response.json()) as Stats) : undefined))
-      .then((stats) => {
-        if (!cancelled) setFetched({ id: member.id, stats })
-      })
-      .catch(() => undefined)
-    return () => {
-      cancelled = true
-    }
-  }, [member.id, pr.repo, pr.number, known])
+    const request = isPublic
+      ? publicStats(pr.repo, pr.number, signal)
+      : fetch(`/api/pr?${params}`, { cache: "no-store", signal }).then(async (response) => (response.ok ? ((await response.json()) as Stats) : undefined))
+    request.then((stats) => {
+      if (!signal.aborted) setFetched({ id: member.id, stats })
+    }).catch(() => undefined)
+    return () => controller.abort()
+  }, [member.id, pr.repo, pr.number, known, isPublic])
   return known ?? (fetched?.id === member.id ? fetched.stats : undefined)
 }
 
 export function Inspector(props: {
+  isPublic: boolean
   member: PastureMember
   collar: string | undefined
   avatar: string | null
@@ -46,7 +47,7 @@ export function Inspector(props: {
   const release = member.kind === "merged" ? member.release : undefined
   const releasedAt = release === "recent" ? merged?.releasedAt : undefined
   const open = member.kind === "open" ? member.pr : undefined
-  const stats = useStats(member)
+  const stats = useStats(member, props.isPublic)
   return (
     <section className="inspector" aria-label="Selected pull request">
       <div className="head" style={{ "--collar": props.collar ?? "#ccc" } as React.CSSProperties}>
@@ -65,7 +66,7 @@ export function Inspector(props: {
           </a>
           <span className="repo">
             {repoShort(pr.repo, props.scope)} #{pr.number}
-            {merged ? ` → ${merged.base}` : open?.head ? ` · ${open.head} → ${open.base}` : ""}
+            {merged?.base ? ` → ${merged.base}` : open?.head ? ` · ${open.head} → ${open.base}` : ""}
           </span>
         </div>
         <button type="button" className="close" aria-label="Put the cow down" onClick={props.onClose}>

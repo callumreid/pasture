@@ -90,20 +90,33 @@ Use your own GitHub account to see your pull requests in OpenChamber. [Install P
 
 ## Use it
 
-Go to **[pasture-six.vercel.app](https://pasture-six.vercel.app)** and sign in with GitHub. Pick
-your organization at the top left (or "just my PRs"), pick a window (24 hours by default), and
-leave it open. The field re-reads GitHub every minute, so cows change pens as your PRs advance.
-Open pull requests are read in full each time; the merged herd is read once and then only topped
-up with what merged since, so a 90-day field costs GitHub about as much as a one-day one.
+### Public PRs without signing in
 
-Two things to know:
+Open [the public pasture](https://pasture-six.vercel.app/public). Choose **Author** for a GitHub
+username, **Organization** for a team, or **Repositories** for up to five public repositories.
+Separate names with commas or spaces, using up to 160 characters including commas. Try
+[Pasture and Cow Code together](https://pasture-six.vercel.app/public?by=repo&q=callumreid%2Fpasture%2Ccallumreid%2Fcow_code).
+Select **Edit public view** to change the list. The URL contains your selection, so you can bookmark
+it or share it.
 
-- It asks GitHub for `repo` and `read:org`. That is what it takes to read private pull requests;
-  the token lives in an encrypted cookie and is only ever used to ask GitHub about pull requests.
-- If your organization restricts third-party OAuth apps, the field will look nearly empty (public
-  repos only). Open your [connection settings](https://github.com/settings/connections/applications/Ov23li0q96SkgMyfEkKi)
-  and click **Grant** next to the organization, or ask an owner to approve it once. The Grant
-  button on GitHub's authorize screen does not always stick; the one on the connection page does.
+Your browser asks GitHub for public PRs directly, without cookies or a token. No GitHub grant
+is needed. The field starts with all open PRs and the last 30 days of merges. It checks every
+three minutes while visible. GitHub's anonymous search limits apply. Each search reads up to
+100 recently updated results and the field flags partial results. An approval can move a cow
+to **Approved**. Public search can't verify CI or merge readiness.
+
+### Private PRs and team features
+
+[Sign in with GitHub](https://pasture-six.vercel.app) only if your organization allows the
+[OAuth permissions](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps).
+The optional sign-in requests broad read and write access to public and private repositories
+through `repo`, plus organization access through `read:org`. Pick an organization, your own PRs,
+or **Choose repositories…** at the top left. The repository picker filters what Pasture loads.
+It does **not** restrict the OAuth grant. To remove an earlier grant, revoke Pasture in
+[GitHub settings](https://github.com/settings/applications).
+
+The signed-in field starts at 24 hours and refreshes every minute for that window. It checks
+all open PRs in scope on each refresh and tops up its merge history with new merges.
 
 ## Put it on a TV
 
@@ -159,8 +172,10 @@ production-like GitHub environments and polls their deployment ledger with the s
 systems whose release truth is not visible in GitHub. See
 [release integrations](docs/release-integrations.md) for both options.
 
-Without sign-in: set `GITHUB_TOKEN` and everyone who can reach the page sees that token's view of
-the default organization, so put something in front of it. `PASTURE_GH_CLI=1` asks the `gh` CLI
+Public mode works with no GitHub configuration. For a private, self-hosted field, limit the
+server's `GITHUB_TOKEN` to repositories and read permissions your organization approves.
+Everyone who can reach the server can use that token's access, so restrict access to the server.
+Set `PASTURE_DEFAULT_ORG=repos:owner/one,owner/two` to start with a repository list. `PASTURE_GH_CLI=1` asks the `gh` CLI
 for a token at request time instead (what the TV installer and local development use).
 
 ## How a cow picks its pen

@@ -116,7 +116,7 @@ export function openDetail(pr: OpenPullRequest): string {
   const parts = [PR_STATE_LABEL[pr.state]]
   if (pr.state === "merge-queue" && pr.mergeQueuePosition) parts.push(`position ${pr.mergeQueuePosition}`)
   if (pr.state !== "draft") {
-    if (pr.review === "approved") parts.push("approved")
+    if (pr.review === "approved" && pr.state !== "approved") parts.push("approved")
     else if (pr.review === "changes-requested" && pr.state !== "changes-requested") parts.push("changes requested")
     if (pr.checks === "failure") parts.push("CI failing")
     else if (pr.checks === "pending") parts.push("CI running")

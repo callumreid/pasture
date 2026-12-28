@@ -3,6 +3,7 @@ import { reviewClock, type ReviewEvent } from "./pasture/health"
 import { derivePrState, type PrCheckState, type PrReviewState } from "@/lib/pr-state"
 import type { ClosedPullRequest, Herd, HerdRequest, MergedPullRequest, OpenPullRequest, Person, Scope, Viewer } from "@/lib/pasture/types"
 import { readWindow, type WindowIO } from "@/lib/search-plan"
+import { parseRepositories } from "@/lib/repo-scope"
 import { FULL_READ_MS, OVERLAP_MS, canTopUp, topUp } from "@/lib/herd-refresh"
 import { RATE_LIMIT_MESSAGE, blockedUntil, budgetOf, isRateLimitError, noteBudget, noteRefusal } from "@/lib/rate-gate"
 
@@ -398,8 +399,17 @@ function toMerged(node: RawMerged): MergedPullRequest {
   }
 }
 
-/** Search qualifier for the scope: everything in an org, or everything one person wrote. */
+function repositorySelection(scope: Scope) {
+  if (scope.kind !== "repos") return
+  const names = parseRepositories(scope.login)
+  if (!names) throw new GitHubError("Invalid repository selection", 400)
+  return new Set(names)
+}
+
+/** GitHub's ISSUE search accepts a repo: qualifier for each selected repository. */
 export function scopeQualifier(scope: Scope) {
+  const repos = repositorySelection(scope)
+  if (repos) return [...repos].map((repo) => `repo:${repo}`).join(" ")
   return scope.kind === "org" ? `org:${scope.login}` : `author:${scope.login}`
 }
 
@@ -437,7 +447,7 @@ async function searchWindow<T extends Keyed>(
   from: number,
   to: number,
   keep: (node: unknown) => node is T,
-  opts: { pageSize: number; pages: number; budget: number },
+  opts: { pageSize: number; pages: number; budget: number; repos?: Set<string> },
 ) {
   const result = await readWindow(windowIO(token, query, base, field, keep), from, to, {
     target: opts.pageSize * opts.pages,
@@ -449,12 +459,14 @@ async function searchWindow<T extends Keyed>(
   const seen = new Set<string>()
   const items: T[] = []
   for (const item of result.items) {
+    // Keep the selection exact even when GitHub follows a rename or returns unrelated rows.
+    if (opts.repos && !opts.repos.has(item.repository?.nameWithOwner?.toLowerCase())) continue
     const id = `${item.repository.nameWithOwner}#${item.number}`
     if (seen.has(id)) continue
     seen.add(id)
     items.push(item)
   }
-  return { items, total: result.total, truncated: result.truncated, remaining: result.remaining }
+  return { items, total: opts.repos ? items.length : result.total, truncated: result.truncated, remaining: result.remaining }
 }
 
 /**
@@ -466,6 +478,7 @@ export async function fetchRecentMergedPullRequests(token: string, scope: Scope,
   const boundedDays = Math.max(1, Math.min(90, Math.floor(days) || 30))
   const since = now - boundedDays * 86_400_000
   const result = await searchWindow<RawMerged>(token, RELEASE_MERGED_QUERY, `is:pr is:merged ${scopeQualifier(scope)} sort:updated-desc`, "merged", since, now + 60_000, isRawMerged, {
+    repos: repositorySelection(scope),
     pageSize: MERGED_PAGE,
     pages: 3,
     budget: 1000,
@@ -490,6 +503,7 @@ export async function fetchHerd(token: string, input: HerdRequest, now = Date.no
   const days = Math.max(1, Math.min(366, Math.floor(input.days) || 1))
   const since = now - days * 86_400_000
   const where = scopeQualifier(input.scope)
+  const repos = repositorySelection(input.scope)
   // Search ranges are inclusive and second-precise; a minute of slack covers clock skew with GitHub.
   const until = now + 60_000
   const openBase = `is:pr is:open ${where} sort:updated-desc`
@@ -503,18 +517,18 @@ export async function fetchHerd(token: string, input: HerdRequest, now = Date.no
   const openPages = 8
   const [open, merged, closed, mergedTotal] = await Promise.all([
     input.openMode === "active"
-      ? searchWindow<RawOpen>(token, OPEN_QUERY, openBase, "updated", since, until, isRawOpen, { pageSize: OPEN_PAGE, pages: openPages, budget: MAX_OPEN })
-      : searchWindow<RawOpen>(token, OPEN_QUERY, openBase, "created", DAWN, until, isRawOpen, { pageSize: OPEN_PAGE, pages: openPages, budget: MAX_OPEN }),
-    searchWindow<RawMerged>(token, MERGED_QUERY, mergedBase, "merged", historyFrom, until, isRawMerged, { pageSize: MERGED_PAGE, pages: 3, budget: MAX_MERGED }),
+      ? searchWindow<RawOpen>(token, OPEN_QUERY, openBase, "updated", since, until, isRawOpen, { repos, pageSize: OPEN_PAGE, pages: openPages, budget: MAX_OPEN })
+      : searchWindow<RawOpen>(token, OPEN_QUERY, openBase, "created", DAWN, until, isRawOpen, { repos, pageSize: OPEN_PAGE, pages: openPages, budget: MAX_OPEN }),
+    searchWindow<RawMerged>(token, MERGED_QUERY, mergedBase, "merged", historyFrom, until, isRawMerged, { repos, pageSize: MERGED_PAGE, pages: 3, budget: MAX_MERGED }),
     // Closed without merging: these cows burn.
-    searchWindow<RawClosed>(token, CLOSED_QUERY, closedBase, "closed", historyFrom, until, isRawClosed, { pageSize: CLOSED_PAGE, pages: 3, budget: MAX_CLOSED }),
-    // A top-up still wants GitHub's count for the whole window; one cheap query.
-    topping ? windowIO(token, MERGED_QUERY, mergedBase, "merged", isRawMerged).count(since, until) : Promise.resolve(undefined),
+    searchWindow<RawClosed>(token, CLOSED_QUERY, closedBase, "closed", historyFrom, until, isRawClosed, { repos, pageSize: CLOSED_PAGE, pages: 3, budget: MAX_CLOSED }),
+    // A raw count cannot enforce the repository selection. Count those rows after the top-up.
+    topping && !repos ? windowIO(token, MERGED_QUERY, mergedBase, "merged", isRawMerged).count(since, until) : Promise.resolve(undefined),
   ])
   const closedItems: ClosedPullRequest[] = closed.items.map((node) => ({ repo: node.repository.nameWithOwner, number: node.number, closedAt: node.closedAt }))
   const openItems = open.items.map(toOpen).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
   if (topping) {
-    return topUp(
+    const updated = topUp(
       previous,
       {
         open: openItems,
@@ -529,6 +543,8 @@ export async function fetchHerd(token: string, input: HerdRequest, now = Date.no
       since,
       MAX_MERGED,
     )
+    if (repos) updated.mergedTotal = updated.truncatedMerged ? undefined : updated.merged.length
+    return updated
   }
   const mergedAll = merged.items.map(toMerged).sort((a, b) => Date.parse(b.mergedAt) - Date.parse(a.mergedAt))
   const mergedItems = mergedAll.slice(0, MAX_MERGED)
@@ -550,7 +566,7 @@ export async function fetchHerd(token: string, input: HerdRequest, now = Date.no
     people: [...people.values()],
     truncatedOpen: open.truncated || undefined,
     truncatedMerged: merged.truncated || mergedAll.length > MAX_MERGED || undefined,
-    mergedTotal: merged.total,
+    mergedTotal: repos && merged.truncated ? undefined : merged.total,
     ...budgetFields(token),
   }
 }

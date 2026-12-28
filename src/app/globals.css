@@ -1,5 +1,5 @@
 :root {
-  --font: var(--font-nunito), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font: "Nunito Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
   --paper: #fbf8f1;
   --paper-2: #f3eee2;
   --ink: #2b2118;
@@ -943,4 +943,15 @@ img {
 
 .cow-health meter {
   width: 54px;
+}
+
+.public-scope {
+  color: var(--green-2);
+  font-weight: 800;
+  font-size: 14px;
+  max-width: min(80vw, 280px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  text-underline-offset: 3px;
 }

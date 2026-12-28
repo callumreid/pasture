@@ -77,8 +77,8 @@ export type ClosedPullRequest = { repo: string; number: number; closedAt: string
 
 export type PullRequest = OpenPullRequest | MergedPullRequest
 
-/** Whose pull requests: an organization, or the signed-in person across everything they touch. */
-export type Scope = { kind: "org"; login: string } | { kind: "me"; login: string }
+/** For a repository selection, login is the canonical comma-separated list of owner/name pairs. */
+export type Scope = { kind: "org"; login: string } | { kind: "me"; login: string } | { kind: "repos"; login: string }
 
 export type HerdRequest = { scope: Scope; days: number; openMode: OpenMode }
 

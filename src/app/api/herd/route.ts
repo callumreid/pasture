@@ -7,6 +7,7 @@ import { fetchHerd, fetchViewer, GitHubError } from "@/lib/github"
 import type { Herd, HerdRequest, OpenMode, Scope } from "@/lib/pasture/types"
 import { narrowHerd } from "@/lib/herd-fallback"
 import { blockedUntil, lowOnBudget } from "@/lib/rate-gate"
+import { parseRepoScope } from "@/lib/repo-scope"
 import { resolveToken, tokenMode } from "@/lib/token"
 
 export const dynamic = "force-dynamic"
@@ -146,17 +147,25 @@ function stale(entry: Entry, error: unknown): Herd {
 const headers = (age: number, stale = false) => ({ "cache-control": "private, no-store", "x-pasture-age": String(Math.round(age / 1000)), ...(stale ? { "x-pasture-stale": "1" } : {}) })
 
 export async function GET(req: Request) {
-  const token = await resolveToken(req)
-  if (!token) return NextResponse.json({ error: "Not signed in" }, { status: 401 })
   const url = new URL(req.url)
   const raw = url.searchParams.get("scope") ?? "me"
+  const repos = parseRepoScope(raw)
+  if (raw.startsWith("repos:") && !repos) {
+    return NextResponse.json({ error: "Enter 1–5 owner/repository names, up to 160 characters in total." }, { status: 400 })
+  }
+  const token = await resolveToken(req)
+  if (!token) return NextResponse.json({ error: "Not signed in" }, { status: 401 })
   const days = Math.max(1, Math.min(366, Math.floor(Number(url.searchParams.get("days")) || 1)))
   const openMode: OpenMode = url.searchParams.get("open") === "all" ? "all" : "active"
   const fresh = url.searchParams.get("fresh") === "1"
   try {
-    const scope: Scope = raw === "me" ? { kind: "me", login: await viewerLogin(token) } : { kind: "org", login: raw }
+    const scope: Scope = repos
+      ? { kind: "repos", login: repos.join(",") }
+      : raw === "me" ? { kind: "me", login: await viewerLogin(token) } : { kind: "org", login: raw }
     if (scope.kind === "org" && !SCOPE.test(scope.login)) return NextResponse.json({ error: "That is not a GitHub organization name" }, { status: 400 })
-    const identity = `${createHash("sha256").update(token).digest("hex").slice(0, 16)}|${scope.kind}:${scope.login}`
+    // Filenames turn both separators and literal underscores into underscores.
+    const scopeKey = scope.kind === "repos" ? createHash("sha256").update(scope.login).digest("hex") : scope.login
+    const identity = `${createHash("sha256").update(token).digest("hex").slice(0, 16)}|${scope.kind}:${scopeKey}`
     const key = `${identity}|${days}|${openMode}`
     let cached = cache.get(key)
     if (!cached) {

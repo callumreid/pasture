@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { assignCollars, collarIndex } from "@/lib/pasture/collars"
 import { FARMER_ID, critterByID } from "@/lib/pasture/critters"
 import { advanceLimbo, buildMembers, penCounts, personCounts, type Limbo } from "@/lib/pasture/members"
+import { publicReader, type PublicTarget } from "@/lib/public-herd"
 import { moo } from "@/lib/pasture/moo"
 import { primaryReleaseEvent, type ReleaseSnapshot } from "@/lib/pasture/releases"
 import { createPastureScene, type CowSpec, type PastureScene, type PickTarget, type UpsidedownStage } from "@/lib/pasture/scene"
@@ -37,15 +38,17 @@ const STORAGE_KEY = "pasture.settings"
 
 type Settings = { scope: string; days: number; openMode: OpenMode; mooOnMove: boolean; tour: boolean }
 type Loaded = { key: string; data: Herd }
+const NO_ALERTS = { count: 0, alerts: [] as AlertSummary[] }
+
 type LoadedRelease = { scope: string; data: ReleaseSnapshot }
 
 const settingsKey = (s: Settings) => `${s.scope}|${s.days}|${s.openMode}`
 
-function readStoredSettings(fallback: Settings): Settings {
+function readStoredSettings(fallback: Settings, isPublic: boolean): Settings {
   const next = { ...fallback }
   try {
-    const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "null") as Partial<Settings> | null
-    if (stored?.scope) next.scope = stored.scope
+    const stored = isPublic ? null : JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "null") as Partial<Settings> | null
+    if (typeof stored?.scope === "string" && stored.scope && !stored.scope.startsWith("repos:")) next.scope = stored.scope
     if (stored?.days && Number.isFinite(stored.days)) next.days = stored.days
     if (stored?.openMode === "all" || stored?.openMode === "active") next.openMode = stored.openMode
     if (typeof stored?.mooOnMove === "boolean") next.mooOnMove = stored.mooOnMove
@@ -55,7 +58,7 @@ function readStoredSettings(fallback: Settings): Settings {
   }
   const params = new URLSearchParams(window.location.search)
   const fromUrl = params.get("org")
-  if (fromUrl) next.scope = fromUrl
+  if (!isPublic && fromUrl) next.scope = fromUrl
   // `?moo=1` (or 0) is for a TV, which has nobody to click the bell.
   const mooParam = params.get("moo")
   if (mooParam === "1" || mooParam === "0") next.mooOnMove = mooParam === "1"
@@ -72,8 +75,13 @@ function readStoredSettings(fallback: Settings): Settings {
  * open it on GitHub. When a PR moves stage, the hand of god carries its cow
  * to the right pen.
  */
-export default function Pasture(props: { defaultScope: string; tokenMode: boolean; releaseEnabled: boolean; signOut?: () => Promise<void> }) {
-  const [settings, setSettings] = useState<Settings>({ scope: props.defaultScope, days: 1, openMode: "active", mooOnMove: false, tour: false })
+export default function Pasture(props: { publicTarget?: PublicTarget; defaultScope: string; tokenMode: boolean; releaseEnabled: boolean; signOut?: () => Promise<void> }) {
+  const target = props.publicTarget
+  const readPublic = useMemo(() => target && publicReader(target), [target])
+  const isPublic = !!target
+  const [settings, setSettings] = useState<Settings>({
+    scope: props.defaultScope, days: isPublic ? 30 : 1, openMode: isPublic ? "all" : "active", mooOnMove: false, tour: false,
+  })
   const [ready, setReady] = useState(false)
   const [viewer, setViewer] = useState<Viewer>()
   const [herd, setHerd] = useState<Loaded>()
@@ -83,11 +91,13 @@ export default function Pasture(props: { defaultScope: string; tokenMode: boolea
   const [hover, setHover] = useState<{ target: PickTarget; x: number; y: number }>()
   const [selected, setSelected] = useState<string>()
   const [bubble, setBubble] = useState<{ id: string; text: string; x: number; y: number }>()
-  const [alerts, setAlerts] = useState<{ home: string | null; count: number; alerts: AlertSummary[] }>({ home: null, count: 0, alerts: [] })
+  const [alertFeed, setAlerts] = useState<{ scope: string; count: number; alerts: AlertSummary[] }>()
+  const alerts = alertFeed?.scope === settings.scope ? alertFeed : NO_ALERTS
   const [releases, setReleases] = useState<LoadedRelease>()
   const [weather, setWeather] = useState<Weather | null>(null)
   const [upsidedown, setUpsidedown] = useState<UpsidedownStage>()
-  const [party, setParty] = useState<PartyEvent | null>(null)
+  const [eventFeed, setParty] = useState<{ scope: string; party: PartyEvent | null }>()
+  const party = eventFeed?.scope === settings.scope ? eventFeed.party : null
   // `?party=1` throws the doors open regardless, for demos.
   const [partyForced, setPartyForced] = useState(false)
   useEffect(() => {
@@ -109,23 +119,26 @@ export default function Pasture(props: { defaultScope: string; tokenMode: boolea
   const limboKeyRef = useRef<string>(undefined)
   const previousOpenRef = useRef<Herd["open"]>(undefined)
   const key = settingsKey(settings)
+  const orgField = !isPublic && settings.scope !== "me" && !settings.scope.startsWith("repos:")
 
   // Settings come from the URL, then whatever was used last time.
   useEffect(() => {
-    setSettings((current) => readStoredSettings(current))
+    setSettings((current) => readStoredSettings(current, isPublic))
     setReady(true)
-  }, [])
+  }, [isPublic])
   useEffect(() => {
-    if (!ready) return
+    if (!ready || isPublic) return
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
+      // A different account on this browser must not inherit a private repository list.
+      const scope = settings.scope.startsWith("repos:") ? undefined : settings.scope
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...settings, scope }))
     } catch {
       // ignore
     }
     const url = new URL(window.location.href)
     url.searchParams.set("org", settings.scope)
     window.history.replaceState(null, "", url)
-  }, [ready, settings])
+  }, [ready, settings, isPublic])
 
   useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), 30_000)
@@ -136,12 +149,13 @@ export default function Pasture(props: { defaultScope: string; tokenMode: boolea
   useEffect(() => {
     if (!viewer || !ready) return
     setSettings((current) => {
-      if (current.scope === "me" || viewer.orgs.some((org) => org.login === current.scope)) return current
+      if (current.scope === "me" || current.scope.startsWith("repos:") || viewer.orgs.some((org) => org.login === current.scope)) return current
       return { ...current, scope: viewer.orgs[0]?.login ?? "me" }
     })
   }, [viewer, ready])
 
   useEffect(() => {
+    if (isPublic) return
     let cancelled = false
     fetch("/api/orgs", { cache: "no-store" })
       .then(async (response) => {
@@ -154,12 +168,25 @@ export default function Pasture(props: { defaultScope: string; tokenMode: boolea
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [isPublic])
 
+  const pending = useRef<AbortController | undefined>(undefined)
   const load = useCallback(
-    async (signal?: AbortSignal, fresh = false) => {
+    async (fresh = false) => {
+      pending.current?.abort()
+      const controller = new AbortController()
+      pending.current = controller
+      const { signal } = controller
       setLoading(true)
       try {
+        if (readPublic) {
+          const data = await readPublic(settings.days, settings.openMode, signal)
+          if (!signal.aborted) {
+            setHerd({ key, data })
+            setError(undefined)
+          }
+          return
+        }
         const params = new URLSearchParams({ scope: settings.scope, days: String(settings.days), open: settings.openMode })
         if (fresh) params.set("fresh", "1")
         const response = await fetch(`/api/herd?${params}`, { signal, cache: "no-store" })
@@ -169,16 +196,17 @@ export default function Pasture(props: { defaultScope: string; tokenMode: boolea
         }
         const body = (await response.json()) as Herd & { error?: string }
         if (!response.ok) throw new Error(body.error ?? response.statusText)
+        if (signal.aborted) return
         setHerd({ key, data: body })
         setError(undefined)
       } catch (cause) {
-        if (signal?.aborted) return
+        if (signal.aborted) return
         setError(cause instanceof Error ? cause.message : String(cause))
       } finally {
-        if (!signal?.aborted) setLoading(false)
+        if (!signal.aborted) setLoading(false)
       }
     },
-    [settings, key],
+    [settings.scope, settings.days, settings.openMode, key, readPublic],
   )
 
   // Firing alerts become wolves; the route answers quietly for any field but the home organization.
@@ -187,17 +215,17 @@ export default function Pasture(props: { defaultScope: string; tokenMode: boolea
       const response = await fetch(`/api/alerts?scope=${encodeURIComponent(settings.scope)}`, { cache: "no-store" })
       if (!response.ok) return
       const body = (await response.json()) as { home: string | null; count: number; alerts: AlertSummary[] }
-      setAlerts({ home: body.home, count: body.count, alerts: body.alerts ?? [] })
+      setAlerts({ scope: settings.scope, count: body.count, alerts: body.alerts ?? [] })
     } catch {
       // A missed poll just leaves last minute's wolves where they are.
     }
   }, [settings.scope])
   useEffect(() => {
-    if (!ready) return
+    if (!ready || !orgField) return
     void loadAlerts()
     const timer = setInterval(() => void loadAlerts(), REFRESH_MS)
     return () => clearInterval(timer)
-  }, [ready, loadAlerts])
+  }, [ready, loadAlerts, orgField])
   const alertsById = useMemo(() => new Map(alerts.alerts.map((alert) => [wolfID(alert), alert])), [alerts])
   const alertsRef = useRef(alertsById)
   alertsRef.current = alertsById
@@ -209,17 +237,17 @@ export default function Pasture(props: { defaultScope: string; tokenMode: boolea
       const response = await fetch(`/api/events?scope=${encodeURIComponent(settings.scope)}`, { cache: "no-store" })
       if (!response.ok) return
       const body = (await response.json()) as { party: PartyEvent | null }
-      setParty(body.party ?? null)
+      setParty({ scope: settings.scope, party: body.party ?? null })
     } catch {
       // A missed poll leaves the doors as they were.
     }
   }, [settings.scope])
   useEffect(() => {
-    if (!ready) return
+    if (!ready || !orgField) return
     void loadEvents()
     const timer = setInterval(() => void loadEvents(), 5 * 60_000)
     return () => clearInterval(timer)
-  }, [ready, loadEvents])
+  }, [ready, loadEvents, orgField])
   useEffect(() => sceneRef.current?.setParty(!!party || partyForced), [party, partyForced])
 
   // Release integrations are optional and organization-scoped. An unconfigured field keeps the original merged-history pasture.
@@ -238,18 +266,18 @@ export default function Pasture(props: { defaultScope: string; tokenMode: boolea
     }
   }, [settings.scope])
   useEffect(() => {
-    if (!ready || !props.releaseEnabled) return
+    if (!ready || !orgField || !props.releaseEnabled) return
     void loadReleases()
     const timer = setInterval(() => void loadReleases(), RELEASE_REFRESH_MS)
     return () => clearInterval(timer)
-  }, [ready, props.releaseEnabled, loadReleases])
+  }, [ready, orgField, props.releaseEnabled, loadReleases])
 
   // The sky over the field is San Francisco's: the sun where it really is, the weather as it is.
   useEffect(() => {
     if (!liveSky) return
     let cancelled = false
     const poll = () =>
-      fetch("/api/weather", { cache: "no-store" })
+      fetch("/api/weather", { cache: "no-store", credentials: "omit" })
         .then(async (response) => (response.ok ? ((await response.json()) as Weather) : null))
         .then((w) => {
           if (!cancelled && w && !("error" in w)) setWeather(w)
@@ -270,20 +298,21 @@ export default function Pasture(props: { defaultScope: string; tokenMode: boolea
 
   useEffect(() => {
     if (!ready) return
-    const controller = new AbortController()
-    void load(controller.signal)
-    // Longer windows cost more searches per read, so they are re-read less often.
-    const timer = setInterval(() => void load(undefined, true), settings.days <= 1 ? REFRESH_MS : REFRESH_MS * 3)
+    void load()
+    // Anonymous GitHub searches share a small per-IP budget.
+    const timer = setInterval(() => {
+      if (!isPublic || document.visibilityState === "visible") void load(true)
+    }, isPublic || settings.days > 1 ? REFRESH_MS * 3 : REFRESH_MS)
     const onVisible = () => {
       if (document.visibilityState === "visible") void load()
     }
     document.addEventListener("visibilitychange", onVisible)
     return () => {
-      controller.abort()
+      pending.current?.abort()
       clearInterval(timer)
       document.removeEventListener("visibilitychange", onVisible)
     }
-  }, [ready, load, settings.days])
+  }, [ready, load, settings.days, isPublic])
 
   // Open PRs that just vanished are held in place until the merged search
   // catches up, so a merge reads as "carried to the merged pen", not "poof".
@@ -313,8 +342,8 @@ export default function Pasture(props: { defaultScope: string; tokenMode: boolea
   const releaseEvent = useMemo(() => (releaseFeed ? primaryReleaseEvent(releaseFeed, now) : undefined), [releaseFeed, now])
   const closedIds = useMemo(() => new Set((data?.closed ?? []).map(cowID)), [data])
   const members = useMemo(
-    () => (data ? buildMembers(data.open, releaseFeed?.waiting ?? data.merged, limbo, HERD_CAP, releaseFeed?.recent ?? [], releaseMode) : []),
-    [data, limbo, releaseFeed, releaseMode],
+    () => (data ? buildMembers(data.open, releaseFeed?.waiting ?? data.merged, limboKeyRef.current === key ? limbo : new Map(), HERD_CAP, releaseFeed?.recent ?? [], releaseMode) : []),
+    [data, key, limbo, releaseFeed, releaseMode],
   )
   const byId = useMemo(() => new Map(members.map((member) => [member.id, member])), [members])
   const byIdRef = useRef(byId)
@@ -420,7 +449,16 @@ export default function Pasture(props: { defaultScope: string; tokenMode: boolea
   // Switching org or timeframe swaps the whole herd; that is a new field, not a migration.
   useEffect(() => {
     const scene = sceneRef.current
-    if (!scene || !data) return
+    if (!scene) return
+    if (!data) {
+      if (shownKeyRef.current !== undefined) {
+        scene.setCows([], false)
+        shownKeyRef.current = undefined
+        setSelected(undefined)
+        setFocus(undefined)
+      }
+      return
+    }
     const animate = shownKeyRef.current === key
     shownKeyRef.current = key
     // Closed pull requests burn where they stand; the hand of god is not called.
@@ -457,7 +495,11 @@ export default function Pasture(props: { defaultScope: string; tokenMode: boolea
     scene.setReleaseMode(releaseMode)
     scene.setSign("merged", releaseMode ? "Waiting for release" : `Merged, ${timeframeLabel(settings.days)}`)
     scene.setSign("recent", "Recently released")
-  }, [releaseMode, settings.days])
+    if (isPublic) {
+      scene.setSign("awaiting", "Open")
+      scene.setSign("ready", "Approved")
+    }
+  }, [releaseMode, settings.days, isPublic])
   useEffect(() => sceneRef.current?.setRelease(releaseEvent), [releaseEvent])
 
   useEffect(() => {
@@ -499,11 +541,12 @@ export default function Pasture(props: { defaultScope: string; tokenMode: boolea
     const open = counts.draft + counts.awaiting + counts.changes + counts.ready
     const stages = [
       counts.draft ? plural(counts.draft, "draft") : "",
-      counts.awaiting ? `${counts.awaiting} awaiting review` : "",
+      counts.awaiting && !isPublic ? `${counts.awaiting} awaiting review` : "",
       counts.changes ? `${counts.changes} changes requested` : "",
-      counts.ready ? `${counts.ready} ready` : "",
+      counts.ready ? `${counts.ready} ${isPublic ? "approved" : "ready"}` : "",
     ].filter(Boolean)
     parts.push(`${open} open${data.openMode === "active" ? ` (touched ${timeframeLabel(data.days)})` : ""}${stages.length ? `: ${stages.join(" · ")}` : ""}`)
+    if (isPublic && (data.truncatedOpen || data.truncatedMerged)) parts.unshift("Partial GitHub results")
     parts.push(plural(people.length, "person", "people"))
     return parts.join(" · ")
   }
@@ -511,12 +554,20 @@ export default function Pasture(props: { defaultScope: string; tokenMode: boolea
   return (
     <div className="app">
       <header className="topbar">
-        <a className="brand" href="/pasture">
+        <a className="brand" href={isPublic ? "/public" : "/pasture"}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/img/cow-side.png" alt="" />
           <h1>Pasture</h1>
         </a>
-        <ScopePicker value={settings.scope} viewer={viewer} onChange={(scope) => update({ scope })} />
+        {target ? (
+          <a className="public-scope" href={`/public?${new URLSearchParams({ q: target.query, by: target.by, edit: "1" })}`}
+            title={`Change public ${target.by} · ${target.query}`}>
+            Edit public view · {target.by === "author" ? "@" : ""}
+            {target.by === "repo" && target.query.includes(",") ? `${target.query.split(",").length} repositories` : target.query}
+          </a>
+        ) : (
+          <ScopePicker value={settings.scope} viewer={viewer} onChange={(scope) => update({ scope })} />
+        )}
         <span className="summary" title={summary()}>
           {summary()}
         </span>
@@ -554,7 +605,7 @@ export default function Pasture(props: { defaultScope: string; tokenMode: boolea
         >
           🎥 Tour
         </button>
-        <button type="button" className={`iconbtn${loading ? " spinning" : ""}`} aria-label="Refresh" title="Refresh" disabled={loading} onClick={() => void load(undefined, true)}>
+        <button type="button" className={`iconbtn${loading ? " spinning" : ""}`} aria-label="Refresh" title="Refresh" disabled={loading} onClick={() => void load(true)}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" />
             <path d="M13.5 2.5v3h-3" />
@@ -650,6 +701,7 @@ export default function Pasture(props: { defaultScope: string; tokenMode: boolea
 
         {current ? (
           <Inspector
+            isPublic={isPublic}
             member={current}
             collar={collars.get(current.author)}
             avatar={avatars.get(current.author) ?? null}

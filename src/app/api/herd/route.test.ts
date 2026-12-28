@@ -31,6 +31,8 @@ let priorDir: string | undefined
 const key = (token: string, herd: Herd) => `${createHash("sha256").update(token).digest("hex").slice(0, 16)}_org_${herd.scope.login}_${herd.days}_${herd.openMode}.json`
 async function save(herd = snapshot(), token = "alice") { await writeFile(join(dir, key(token, herd)), JSON.stringify({ at: herd.fetchedAt, value: herd })) }
 const request = (query = "days=1&open=all&fresh=1") => new Request(`http://localhost/api/herd?scope=acme&${query}`)
+const reposRequest = (repos: string, days = 1) =>
+  new Request(`http://localhost/api/herd?scope=${encodeURIComponent("repos:" + repos)}&days=${days}&open=all&fresh=1`)
 
 beforeEach(async () => {
   vi.resetModules()
@@ -133,4 +135,43 @@ test("a failed refresh or corrupt disk file still leaves the historical slice av
   const herd = await response.json()
   expect(herd.merged).toHaveLength(1)
   expect(herd.stale.reason).toBe("GitHub unavailable")
+})
+
+test("invalid repository lists fail before a herd read, and valid lists still require a token", async () => {
+  const { GET } = await import("./route")
+  for (const repos of ["", "owner", "owner/repo,org:another", "a/b,c/d,e/f,g/h,i/j,k/l"]) {
+    expect((await GET(reposRequest(repos))).status).toBe(400)
+  }
+  state.token = ""
+  expect((await GET(reposRequest("a/b"))).status).toBe(401)
+  expect(state.fetchHerd).not.toHaveBeenCalled()
+})
+
+test("signed-in repository selections reuse only the same person's canonical memory entry", async () => {
+  state.disk = false
+  const scope = { kind: "repos", login: "a/b,c/d" } as const
+  state.fetchHerd.mockResolvedValueOnce(snapshot({ scope, days: 1 }))
+  const { GET } = await import("./route")
+  expect((await GET(reposRequest("C/d a/B, c/D"))).status).toBe(200)
+  expect(state.fetchHerd.mock.calls[0][1]).toEqual({ scope, days: 1, openMode: "all" })
+  expect((await GET(reposRequest("a/b,c/d"))).status).toBe(200)
+  expect(state.fetchHerd).toHaveBeenCalledTimes(1)
+  expect((await GET(reposRequest("a/b"))).status).toBe(502)
+  state.token = "bob"
+  expect((await GET(reposRequest("a/b,c/d"))).status).toBe(502)
+  expect(await readdir(dir)).toEqual([])
+})
+
+test("a kiosk reloads the same repository set without confusing underscores for separators", async () => {
+  const scope = { kind: "repos", login: "a/b,c/d_e" } as const
+  state.fetchHerd.mockResolvedValueOnce(snapshot({ scope }))
+  let route = await import("./route")
+  expect((await route.GET(reposRequest("a/b,c/d_e", 90))).status).toBe(200)
+  vi.resetModules()
+  route = await import("./route")
+  expect((await route.GET(reposRequest("a/b_c_d_e", 90))).status).toBe(502)
+  expect((await route.GET(reposRequest("a/b", 1))).status).toBe(502)
+  const same = await route.GET(reposRequest("C/D_E,A/B", 1))
+  expect(same.status).toBe(200)
+  expect((await same.json()).scope).toEqual(scope)
 })
