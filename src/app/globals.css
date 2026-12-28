@@ -1,5 +1,5 @@
 :root {
-  --font: var(--font-nunito), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font: "Nunito Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
   --paper: #fbf8f1;
   --paper-2: #f3eee2;
   --ink: #2b2118;
